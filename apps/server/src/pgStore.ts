@@ -1,6 +1,7 @@
+import { randomUUID } from "crypto";
 import { Pool } from "pg";
 import { newRatings, type PlayerRecord } from "@connect4/game-core";
-import type { GameRecord, Store } from "./store";
+import type { GameRecord, Store, UserRecord } from "./store";
 
 export class PgStore implements Store {
   private pool: Pool;
@@ -33,6 +34,16 @@ export class PgStore implements Store {
         finished_at TIMESTAMPTZ NOT NULL DEFAULT now()
       );
       CREATE INDEX IF NOT EXISTS players_rating_idx ON players (rating DESC);
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS users (
+        id            UUID PRIMARY KEY,
+        email         TEXT NOT NULL UNIQUE,      -- stored lowercase
+        username      TEXT NOT NULL,
+        username_key  TEXT NOT NULL UNIQUE,      -- lowercase, matches players.key
+        password_hash TEXT NOT NULL,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
     `);
   }
 
@@ -101,5 +112,29 @@ export class PgStore implements Store {
        VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING`,
       [g.id, g.player1, g.player2, g.vsAI, g.difficulty, g.winner, g.moves]
     );
+  }
+
+  async createUser(email: string, username: string, passwordHash: string): Promise<UserRecord> {
+    const id = randomUUID();
+    try {
+      await this.pool.query(
+        "INSERT INTO users (id, email, username, username_key, password_hash) VALUES ($1, $2, $3, $4, $5)",
+        [id, email.toLowerCase(), username, username.toLowerCase(), passwordHash]
+      );
+    } catch (e: any) {
+      if (e.code === "23505") {
+        throw new Error(String(e.constraint).includes("email") ? "EMAIL_TAKEN" : "NAME_TAKEN");
+      }
+      throw e;
+    }
+    return { id, email: email.toLowerCase(), username, passwordHash };
+  }
+
+  async findUserByEmail(email: string): Promise<UserRecord | null> {
+    const { rows } = await this.pool.query(
+      'SELECT id, email, username, password_hash AS "passwordHash" FROM users WHERE email = $1',
+      [email.toLowerCase()]
+    );
+    return rows[0] ?? null;
   }
 }

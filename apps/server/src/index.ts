@@ -16,6 +16,7 @@ import {
   type RoomView,
 } from "@connect4/game-core";
 import { createStore, type Store } from "./store";
+import { authRouter } from "./auth";
 
 const PORT = Number(process.env.PORT ?? 3001);
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN ?? "http://localhost:5173";
@@ -23,6 +24,7 @@ const store: Store = createStore();
 
 const app = express();
 app.use(cors({ origin: CLIENT_ORIGIN }));
+app.use("/auth", authRouter(store));
 app.get("/health", (_req, res) => res.json({ ok: true }));
 
 const server = http.createServer(app);

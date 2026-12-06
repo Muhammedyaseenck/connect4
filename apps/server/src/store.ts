@@ -13,6 +13,13 @@ export interface GameRecord {
   moves: number[]; // columns, in order played (player 1 moves first)
 }
 
+export interface UserRecord {
+  id: string;
+  email: string;
+  username: string;
+  passwordHash: string;
+}
+
 /** Everything the server needs from persistence. Two implementations below. */
 export interface Store {
   init(): Promise<void>;
@@ -21,6 +28,8 @@ export interface Store {
   /** scoreA: 1 = A won, 0.5 = draw, 0 = B won. */
   applyResult(nameA: string, nameB: string, scoreA: 0 | 0.5 | 1): Promise<{ deltaA: number; deltaB: number }>;
   saveGame(game: GameRecord): Promise<void>;
+  createUser(email: string, username: string, passwordHash: string): Promise<UserRecord>;
+  findUserByEmail(email: string): Promise<UserRecord | null>;
 }
 
 export function createStore(): Store {
@@ -33,7 +42,7 @@ export function createStore(): Store {
   return new JsonStore(process.env.DATA_FILE ?? path.join(process.cwd(), "data", "players.json"));
 }
 
-/** Zero-setup fallback. No game history. */
+/** Zero-setup fallback. No game history, no accounts. */
 export class JsonStore implements Store {
   private players: Record<string, PlayerRecord> = {};
 
@@ -81,5 +90,13 @@ export class JsonStore implements Store {
 
   async saveGame(): Promise<void> {
     /* not stored in JSON mode */
+  }
+
+  async createUser(): Promise<UserRecord> {
+    throw new Error("Accounts need PostgreSQL (set DATABASE_URL)");
+  }
+
+  async findUserByEmail(): Promise<UserRecord | null> {
+    throw new Error("Accounts need PostgreSQL (set DATABASE_URL)");
   }
 }
