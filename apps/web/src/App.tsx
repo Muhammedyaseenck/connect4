@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PlayerRecord, RoomView } from "@connect4/game-core";
 import { socket } from "./socket";
+import { clearSession, loginRequest, register, saveSession, type AuthResult } from "./api";
 import Landing from "./components/Landing";
 import Lobby from "./components/Lobby";
 import Game from "./components/Game";
@@ -10,6 +11,7 @@ export default function App() {
   const [view, setView] = useState<RoomView | null>(null);
   const [queued, setQueued] = useState(false);
   const [toast, setToast] = useState("");
+  const loggingOut = useRef(false);
 
   useEffect(() => {
     let timer: number | undefined;
@@ -24,7 +26,8 @@ export default function App() {
       setPlayer(null);
       setView(null);
       setQueued(false);
-      say("Lost connection to the server. Enter your name to reconnect.");
+      if (loggingOut.current) loggingOut.current = false;
+      else say("Lost connection to the server. Please log in again.");
     };
     socket.on("game_update", onUpdate);
     socket.on("queue_status", onQueue);
@@ -39,8 +42,9 @@ export default function App() {
     };
   }, []);
 
-  /** Resolves to an error message, or null when joined. */
-  function login(name: string): Promise<string | null> {
+  /** Connects the game socket and joins under this name. Resolves to an error message, or null when joined. */
+  function joinGame(name: string): Promise<string | null> {
+    loggingOut.current = false;
     return new Promise((resolve) => {
       const join = () =>
         socket.emit("join", name, (res) => {
@@ -68,6 +72,29 @@ export default function App() {
     });
   }
 
+  /** Runs a login or register request, then joins the game. Resolves to an error message, or null. */
+  async function authenticate(request: () => Promise<AuthResult>): Promise<string | null> {
+    try {
+      const session = await request();
+      const err = await joinGame(session.username);
+      if (!err) saveSession(session);
+      return err;
+    } catch (e) {
+      return (e as Error).message;
+    }
+  }
+
+  const handleLogin = (email: string, password: string) =>
+    authenticate(() => loginRequest(email, password));
+  const handleRegister = (email: string, username: string, password: string) =>
+    authenticate(() => register(email, username, password));
+
+  function logout() {
+    clearSession();
+    loggingOut.current = true;
+    socket.disconnect();
+  }
+
   function leaveGame() {
     socket.emit("leave_game");
     setView(null);
@@ -80,11 +107,16 @@ export default function App() {
           <span className="brand-discs"><i className="red" /><i className="yellow" /></span>
           Connect 4
         </span>
-        {player && <span className="who">{player.name}</span>}
+        {player && (
+          <span className="topbar-right">
+            <span className="who">{player.name}</span>
+            <button className="linkbtn" onClick={logout}>Log out</button>
+          </span>
+        )}
       </header>
       <main>
         {!player ? (
-          <Landing onJoin={login} />
+          <Landing onLogin={handleLogin} onRegister={handleRegister} />
         ) : view ? (
           <Game view={view} onLeave={leaveGame} />
         ) : (
